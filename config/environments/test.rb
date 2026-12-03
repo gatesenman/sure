@@ -75,4 +75,11 @@ Rails.application.configure do
   config.autoload_paths += %w[test/support]
 
   config.action_mailer.default_url_options = { host: "example.com" }
+
+  # Keep Lookbook's preview index stable for parallel tests. When file
+  # watching is on, the index can be rebuilt mid-run and a preview request
+  # returns 404 even though the preview class is present.
+  config.lookbook.reload_on_change = false
+  config.lookbook.live_updates = false
+  config.lookbook.lazy_load_previews_and_pages = false
 end

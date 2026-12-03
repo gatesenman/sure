@@ -70,12 +70,21 @@ module ActiveSupport
     # Run tests in parallel with specified workers
     parallelize(workers: :number_of_processors) unless ENV["DISABLE_PARALLELIZATION"] == "true"
 
-    # https://github.com/simplecov-ruby/simplecov/issues/718#issuecomment-538201587
-    if ENV["COVERAGE"] == "true"
-      parallelize_setup do |worker|
-        SimpleCov.command_name "#{SimpleCov.command_name}-#{worker}"
-      end
+    # After fork, rebuild Lookbook's preview index in this worker so a
+    # preview request cannot land on an empty or mid-reload collection.
+    def self.load_lookbook_preview_index
+      return unless defined?(Lookbook::Engine)
 
+      Lookbook::Engine.load_previews
+    end
+
+    # https://github.com/simplecov-ruby/simplecov/issues/718#issuecomment-538201587
+    parallelize_setup do |worker|
+      load_lookbook_preview_index
+      SimpleCov.command_name "#{SimpleCov.command_name}-#{worker}" if ENV["COVERAGE"] == "true"
+    end
+
+    if ENV["COVERAGE"] == "true"
       parallelize_teardown do |worker|
         SimpleCov.result
       end
