@@ -44,6 +44,15 @@ const stripCurrency = (value) =>
 // only recognised after stripping would post a debit as a credit. Amounts
 // wrapped in parentheses are negative, the convention used by most statement
 // exports, and the symbol may sit outside them ("$(1,200.00)").
+
+// True when the text has at least two dots and no comma, the shape of a
+// dot-grouped whole amount ("1.234.567"). A single dot is a decimal or an
+// ambiguous thousands group, and a comma already marks the decimal/grouping
+// split for parseLocaleFloat.
+function isDotGroupedWholeNumber(value) {
+  return !value.includes(",") && value.split(".").length >= 3
+}
+
 export default function parseAmountPaste(text, options = {}) {
   const trimmed = typeof text === "string" ? text.trim() : ""
   if (trimmed === "") return null
@@ -74,6 +83,16 @@ export default function parseAmountPaste(text, options = {}) {
   // is left to the browser instead of being rounded.
   const { separator, precision } = options
   if (precision === 0 && /[.,]/.test(match[2])) {
+    const whole = parseGroupedWholeNumber(match[2])
+    if (whole === null) return null
+    return negative ? -whole : whole
+  }
+
+  // In a decimal field, Number.parseFloat / parseLocaleFloat stops at the
+  // second dot, so "1.234.567" would become 1.234. Multiple dots and no comma
+  // is thousands grouping; uneven groups such as "1.234.56" return null so
+  // the browser keeps the paste instead of truncating it.
+  if (precision !== 0 && isDotGroupedWholeNumber(match[2])) {
     const whole = parseGroupedWholeNumber(match[2])
     if (whole === null) return null
     return negative ? -whole : whole

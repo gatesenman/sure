@@ -217,6 +217,28 @@ describe("parseAmountPaste", () => {
       assert.equal(parseAmountPaste("1,234,567", { separator: "," }), 1234567)
     })
 
+    it('reads dot-grouped whole amounts in decimal fields', () => {
+      assert.equal(parseAmountPaste("1.234.567", { separator: ",", precision: 2 }), 1234567)
+    })
+
+    it('reads a negative or symbol-prefixed dot-grouped whole amount', () => {
+      assert.equal(parseAmountPaste("-1.234.567", { separator: ",", precision: 2 }), -1234567)
+      assert.equal(parseAmountPaste("€1.234.567", { separator: ",", precision: 2 }), 1234567)
+    })
+
+    it('leaves an uneven dot group to the browser instead of truncating it', () => {
+      assert.equal(parseAmountPaste("1.234.56", { separator: ",", precision: 2 }), null)
+    })
+
+    it('still treats a single dotted group as a decimal or thousands hint', () => {
+      assert.equal(parseAmountPaste("1.234", { separator: ",", precision: 2 }), 1234)
+      assert.equal(parseAmountPaste("1.234", { separator: ".", precision: 2 }), 1.234)
+    })
+
+    it('still parses "1.234,56" as a decimal amount', () => {
+      assert.equal(parseAmountPaste("1.234,56", { separator: ",", precision: 2 }), 1234.56)
+    })
+
     it('parses "1,5" as 1.5 for a dot-decimal currency', () => {
       assert.equal(parseAmountPaste("1,5", { separator: "." }), 1.5)
     })
