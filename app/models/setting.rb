@@ -10,6 +10,12 @@ class Setting < RailsSettings::Base
     ENV[name].to_s.strip.presence&.to_i
   end
 
+  # Compose files pass unset variables through as "", which ENV.fetch would
+  # keep instead of falling back to the built-in default.
+  def self.string_from_env(name, default = nil)
+    ENV[name].to_s.strip.presence || default
+  end
+
   # Third-party API keys
   field :twelve_data_api_key, type: :string, default: ENV["TWELVE_DATA_API_KEY"]
   field :openai_access_token, type: :string, default: ENV["OPENAI_ACCESS_TOKEN"]
@@ -104,8 +110,8 @@ class Setting < RailsSettings::Base
   end
 
   # Provider selection
-  field :exchange_rate_provider, type: :string, default: ENV.fetch("EXCHANGE_RATE_PROVIDER", "twelve_data")
-  field :securities_provider, type: :string, default: ENV.fetch("SECURITIES_PROVIDER", "twelve_data")
+  field :exchange_rate_provider, type: :string, default: -> { string_from_env("EXCHANGE_RATE_PROVIDER", "twelve_data") }
+  field :securities_provider, type: :string, default: -> { string_from_env("SECURITIES_PROVIDER", "twelve_data") }
 
   # Multi-provider: comma-separated list of enabled securities providers
   field :securities_providers, type: :string, default: ENV.fetch("SECURITIES_PROVIDERS", "")

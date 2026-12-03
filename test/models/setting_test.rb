@@ -209,6 +209,20 @@ class SettingTest < ActiveSupport::TestCase
     end
   end
 
+  test "string_from_env treats a blank variable as unset" do
+    with_env_overrides("SECURITIES_PROVIDER" => "") do
+      assert_equal "twelve_data", Setting.string_from_env("SECURITIES_PROVIDER", "twelve_data")
+    end
+
+    with_env_overrides("SECURITIES_PROVIDER" => "  tiingo  ") do
+      assert_equal "tiingo", Setting.string_from_env("SECURITIES_PROVIDER", "twelve_data")
+    end
+
+    with_env_overrides("SECURITIES_PROVIDER" => nil) do
+      assert_equal "twelve_data", Setting.string_from_env("SECURITIES_PROVIDER", "twelve_data")
+    end
+  end
+
   test "LLM_PROVIDER env wins over a stored llm_provider" do
     original = Setting.raw_llm_provider
     Setting.llm_provider = "anthropic"
@@ -228,6 +242,57 @@ class SettingTest < ActiveSupport::TestCase
     with_env_overrides("SECURITIES_PROVIDERS" => nil, "SECURITIES_PROVIDER" => nil) do
       assert_equal [ "twelve_data" ], Setting.enabled_securities_providers
     end
+  end
+
+  test "a blank SECURITIES_PROVIDER env var uses the same default as an unset one" do
+    original_providers = Setting.securities_providers
+    original_provider = Setting.securities_provider
+
+    Setting.find_by(var: "securities_provider")&.destroy
+    Setting.find_by(var: "securities_providers")&.destroy
+    Setting.clear_cache
+
+    with_env_overrides("SECURITIES_PROVIDER" => "", "SECURITIES_PROVIDERS" => nil) do
+      assert_equal "twelve_data", Setting.securities_provider
+      assert_equal [ "twelve_data" ], Setting.enabled_securities_providers
+    end
+
+    with_env_overrides("SECURITIES_PROVIDER" => nil, "SECURITIES_PROVIDERS" => nil) do
+      assert_equal "twelve_data", Setting.securities_provider
+      assert_equal [ "twelve_data" ], Setting.enabled_securities_providers
+    end
+  ensure
+    Setting.securities_providers = original_providers.presence || ""
+    Setting.securities_provider = original_provider.presence || "twelve_data"
+  end
+
+  test "a saved securities_provider still wins over a blank SECURITIES_PROVIDER env var" do
+    original_providers = Setting.securities_providers
+    original_provider = Setting.securities_provider
+
+    Setting.securities_providers = ""
+    Setting.securities_provider = "tiingo"
+
+    with_env_overrides("SECURITIES_PROVIDER" => "", "SECURITIES_PROVIDERS" => nil) do
+      assert_equal "tiingo", Setting.securities_provider
+      assert_equal [ "tiingo" ], Setting.enabled_securities_providers
+    end
+  ensure
+    Setting.securities_providers = original_providers.presence || ""
+    Setting.securities_provider = original_provider.presence || "twelve_data"
+  end
+
+  test "a blank EXCHANGE_RATE_PROVIDER env var uses the twelve_data default" do
+    original = Setting.exchange_rate_provider
+
+    Setting.find_by(var: "exchange_rate_provider")&.destroy
+    Setting.clear_cache
+
+    with_env_overrides("EXCHANGE_RATE_PROVIDER" => "") do
+      assert_equal "twelve_data", Setting.exchange_rate_provider
+    end
+  ensure
+    Setting.exchange_rate_provider = original.presence || "twelve_data"
   end
 
   test "enabled_securities_providers returns an empty list when explicitly cleared, not the legacy default" do

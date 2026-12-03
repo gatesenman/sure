@@ -281,6 +281,26 @@ class Security::ProvidedTest < ActiveSupport::TestCase
     end
   end
 
+  test "a blank SECURITIES_PROVIDER still falls back to Yahoo without a Twelve Data key" do
+    yahoo = stub_yahoo_finance
+    Rails.logger.stubs(:info)
+    original_providers = Setting.securities_providers
+    original_provider = Setting.securities_provider
+
+    Setting.find_by(var: "securities_provider")&.destroy
+    Setting.find_by(var: "securities_providers")&.destroy
+    Setting.clear_cache
+    Setting.stubs(:twelve_data_api_key).returns(nil)
+
+    with_env_overrides("SECURITIES_PROVIDER" => "", "SECURITIES_PROVIDERS" => nil, "TWELVE_DATA_API_KEY" => nil) do
+      assert_equal [ "twelve_data" ], Setting.enabled_securities_providers
+      assert_equal yahoo, Security.provider
+    end
+  ensure
+    Setting.securities_providers = original_providers.presence || ""
+    Setting.securities_provider = original_provider.presence || "twelve_data"
+  end
+
   test "no fallback when a Twelve Data key is present" do
     Provider::Registry.expects(:yahoo_finance).never
     Rails.logger.stubs(:info)
