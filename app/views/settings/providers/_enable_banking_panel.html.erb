@@ -83,6 +83,12 @@
                 <p class="text-sm font-medium text-primary"><%= item.aspsp_name || t("settings.providers.enable_banking_panel.syncing", default: "Syncing") %></p>
                 <p class="text-xs text-secondary"><%= t("settings.providers.enable_banking_panel.syncing", default: "Syncing") %></p>
               </div>
+            <% elsif item.session_id.present? && item.needs_authorization? %>
+              <div class="w-2 h-2 bg-warning rounded-full"></div>
+              <div>
+                <p class="text-sm font-medium text-primary"><%= item.aspsp_name || t("settings.providers.enable_banking_panel.connection") %></p>
+                <p class="text-xs text-destructive"><%= t("settings.providers.enable_banking_panel.session_expired_reconnect") %></p>
+              </div>
             <% elsif item.sync_error.present? %>
               <div class="w-2 h-2 bg-destructive rounded-full"></div>
               <div>
@@ -97,12 +103,6 @@
                   <%= t("settings.providers.enable_banking_panel.session_expires", date: item.session_expires_at&.strftime("%b %d, %Y") || t("settings.providers.enable_banking_panel.unknown")) %>
                 </p>
               </div>
-            <% elsif item.session_expired? %>
-              <div class="w-2 h-2 bg-warning rounded-full"></div>
-              <div>
-                <p class="text-sm font-medium text-primary"><%= item.aspsp_name || t("settings.providers.enable_banking_panel.connection") %></p>
-                <p class="text-xs text-destructive"><%= t("settings.providers.enable_banking_panel.session_expired_reconnect") %></p>
-              </div>
             <% else %>
               <div class="w-2 h-2 bg-secondary rounded-full"></div>
               <div>
@@ -113,7 +113,16 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <% if item.session_valid? %>
+            <% if item.session_id.present? && item.needs_authorization? %>
+              <%= render DS::Button.new(
+                text: t("settings.providers.enable_banking_panel.reconnect"),
+                variant: :primary,
+                size: :sm,
+                href: reauthorize_enable_banking_item_path(item),
+                method: :post,
+                data: { turbo: false }
+              ) %>
+            <% elsif item.session_valid? %>
               <%= render DS::Button.new(
                 text: t("settings.providers.enable_banking_panel.sync"),
                 icon: "refresh-cw",
@@ -123,10 +132,12 @@
                 method: :post,
                 disabled: item.syncing?
               ) %>
-            <% elsif item.session_expired? %>
+              <%# Manual reconnect stays available even while the stored expiry
+                  still looks valid. Enable Banking can expire a session early,
+                  and Sync alone would leave no way to reauthorize from here. %>
               <%= render DS::Button.new(
                 text: t("settings.providers.enable_banking_panel.reconnect"),
-                variant: :primary,
+                variant: :outline,
                 size: :sm,
                 href: reauthorize_enable_banking_item_path(item),
                 method: :post,

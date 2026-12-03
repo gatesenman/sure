@@ -505,4 +505,51 @@ class Provider::EnableBankingTest < ActiveSupport::TestCase
     assert_match(/\AInvalid private key: /, error.message)
     assert_no_match(/certificate/i, error.message)
   end
+
+  # Enable Banking documents EXPIRED_SESSION as a 401 whose `error` field must
+  # be read — a 401 alone is not enough, because other auth failures use it too.
+  test "a 401 EXPIRED_SESSION exposes parsed response data" do
+    response = OpenStruct.new(
+      code: 401,
+      body: {
+        code: 401,
+        message: "Session is expired",
+        error: "EXPIRED_SESSION",
+        detail: nil
+      }.to_json
+    )
+
+    error = assert_raises Provider::EnableBanking::EnableBankingError do
+      @provider.send(:handle_response, response)
+    end
+
+    assert_equal :unauthorized, error.error_type
+    assert_equal "EXPIRED_SESSION", error.response_data[:error]
+    assert_equal "Session is expired", error.message
+    assert error.expired_session?
+  end
+
+  test "a generic 401 is unauthorized and is not an expired session" do
+    response = OpenStruct.new(code: 401, body: { error: "AUTHORIZATION_NOT_PROVIDED", message: "Missing JWT" }.to_json)
+
+    error = assert_raises Provider::EnableBanking::EnableBankingError do
+      @provider.send(:handle_response, response)
+    end
+
+    assert_equal :unauthorized, error.error_type
+    assert_equal "AUTHORIZATION_NOT_PROVIDED", error.response_data[:error]
+    assert_equal "Invalid credentials or expired JWT", error.message
+    assert_not error.expired_session?
+  end
+
+  test "a 401 with an empty body is unauthorized and is not an expired session" do
+    response = OpenStruct.new(code: 401, body: "")
+
+    error = assert_raises Provider::EnableBanking::EnableBankingError do
+      @provider.send(:handle_response, response)
+    end
+
+    assert_equal :unauthorized, error.error_type
+    assert_not error.expired_session?
+  end
 end

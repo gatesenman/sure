@@ -5,6 +5,7 @@ require "openssl"
 
 class EnableBankingItemsControllerTest < ActionDispatch::IntegrationTest
   setup do
+    ensure_tailwind_build
     sign_in users(:family_admin)
     @family = families(:dylan_family)
     @item = @family.enable_banking_items.create!(
@@ -234,6 +235,49 @@ class EnableBankingItemsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "textarea[name='enable_banking_item[client_certificate]'][disabled]"
     assert_not_includes response.body, I18n.t("settings.providers.enable_banking_panel.keep_client_certificate_hint")
+  end
+
+  test "the bank sync panel offers reconnect when a still-unexpired session requires update" do
+    @item.update!(
+      session_id: "authenticated-session",
+      session_expires_at: 6.months.from_now,
+      status: :requires_update,
+      aspsp_name: "Test Bank"
+    )
+
+    get connect_form_settings_providers_url(provider_key: "enable_banking")
+
+    assert_response :success
+    assert_includes response.body, I18n.t("settings.providers.enable_banking_panel.session_expired_reconnect")
+    assert_select "form[action=?]", reauthorize_enable_banking_item_path(@item) do
+      assert_select "button", text: I18n.t("settings.providers.enable_banking_panel.reconnect")
+    end
+    assert_select "form[action=?]", sync_enable_banking_item_path(@item, source: "panel"), count: 0
+  end
+
+  test "the bank sync panel still offers a manual reconnect while the session looks valid" do
+    @item.update!(
+      session_id: "authenticated-session",
+      session_expires_at: 6.months.from_now,
+      status: :good,
+      aspsp_name: "Test Bank"
+    )
+
+    get connect_form_settings_providers_url(provider_key: "enable_banking")
+
+    assert_response :success
+    assert_select "form[action=?]", sync_enable_banking_item_path(@item, source: "panel")
+    assert_select "form[action=?]", reauthorize_enable_banking_item_path(@item) do
+      assert_select "button", text: I18n.t("settings.providers.enable_banking_panel.reconnect")
+    end
+  end
+
+  test "the bank sync panel does not offer reconnect before a session exists" do
+    get connect_form_settings_providers_url(provider_key: "enable_banking")
+
+    assert_response :success
+    assert_select "form[action=?]", reauthorize_enable_banking_item_path(@item), count: 0
+    assert_select "a[href=?]", select_bank_enable_banking_item_path(@item)
   end
 
   # The application id is the key id of every signed request, so the panel

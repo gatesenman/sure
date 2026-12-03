@@ -341,7 +341,16 @@ class Provider::EnableBanking
         response_data = parse_error_response_body(response)
         raise EnableBankingError.new("Bad request to Enable Banking API: #{response.body}", :bad_request, response_data: response_data)
       when 401
-        raise EnableBankingError.new("Invalid credentials or expired JWT", :unauthorized)
+        response_data = parse_error_response_body(response)
+        # 401 covers several Enable Banking errors (bad JWT, expired session,
+        # others). Callers must inspect the `error` field, not the status alone.
+        # https://enablebanking.com/docs/faq/
+        message = if response_data.is_a?(Hash) && response_data[:error] == "EXPIRED_SESSION"
+          response_data[:message].presence || "Session is expired"
+        else
+          "Invalid credentials or expired JWT"
+        end
+        raise EnableBankingError.new(message, :unauthorized, response_data: response_data)
       when 403
         raise EnableBankingError.new("Access forbidden - check your application permissions", :access_forbidden)
       when 404
@@ -394,6 +403,14 @@ class Provider::EnableBanking
         return false unless response_data.is_a?(Hash)
 
         response_data[:error] == "WRONG_TRANSACTIONS_PERIOD" || response_data[:code] == "PERIOD_INVALID"
+      end
+
+      # Enable Banking may expire a session before the originally reported
+      # valid_until. That case is a 401 with error=EXPIRED_SESSION, which is
+      # distinct from a generic unauthorized response (bad JWT, a stale account
+      # UID, a transient account-level hiccup).
+      def expired_session?
+        response_data.is_a?(Hash) && response_data[:error] == "EXPIRED_SESSION"
       end
 
       # WRONG_REQUEST_PARAMETERS is a generic error code shared by several unrelated

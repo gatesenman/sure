@@ -326,4 +326,43 @@ class EnableBankingItem::ImporterErrorHandlingTest < ActiveSupport::TestCase
     assert_not result
     assert_not @enable_banking_item.reload.requires_update?
   end
+
+  def expired_session_error
+    Provider::EnableBanking::EnableBankingError.new(
+      "Session is expired",
+      :unauthorized,
+      response_data: { code: 401, message: "Session is expired", error: "EXPIRED_SESSION", detail: nil }
+    )
+  end
+
+  # Regression for #6091: the bank can expire a session before the stored
+  # valid_until, and that confirmation arrives on account-level requests.
+  test "handle_sync_error marks requires_update on a per-account EXPIRED_SESSION" do
+    message = @importer.send(:handle_sync_error, expired_session_error)
+
+    assert_equal I18n.t("enable_banking_items.errors.session_invalid"), message
+    assert @enable_banking_item.reload.requires_update?
+  end
+
+  test "fetch_and_store_transactions marks requires_update on a per-account EXPIRED_SESSION" do
+    enable_banking_account = EnableBankingAccount.new(uid: "test_uid")
+    @importer.stubs(:determine_sync_start_date).returns(Date.today)
+    @importer.expects(:fetch_paginated_transactions).raises(expired_session_error)
+
+    result = @importer.send(:fetch_and_store_transactions, enable_banking_account)
+
+    assert_not result[:success]
+    assert_equal I18n.t("enable_banking_items.errors.session_invalid"), result[:error]
+    assert @enable_banking_item.reload.requires_update?
+  end
+
+  test "fetch_and_update_balance marks requires_update on a per-account EXPIRED_SESSION" do
+    enable_banking_account = EnableBankingAccount.new(uid: "test_uid")
+    @mock_provider.stubs(:get_account_balances).raises(expired_session_error)
+
+    result = @importer.send(:fetch_and_update_balance, enable_banking_account)
+
+    assert_not result
+    assert @enable_banking_item.reload.requires_update?
+  end
 end

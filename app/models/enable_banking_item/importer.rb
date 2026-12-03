@@ -287,14 +287,19 @@ class EnableBankingItem::Importer
     #   hiccup on one account) must NOT mark the whole connection requires_update —
     #   doing so is what made every sync report "session expired". Those are recorded
     #   as ordinary sync errors and retried on the next sync.
+    #   An explicit EXPIRED_SESSION is stronger than a generic account-level 401:
+    #   Enable Banking confirms the consent is dead even when valid_until is still
+    #   in the future, and that can arrive on a balance or transactions request.
     def handle_sync_error(exception, session_level: false)
       # Check the underlying cause first, then the exception itself
       exceptions = [ exception.cause, exception ].compact
 
       provider_error = exceptions.find { |ex| ex.is_a?(Provider::EnableBanking::EnableBankingError) }
 
-      # Handle session expiration status update (session-level failures only)
-      if session_level && provider_error && [ :unauthorized, :not_found ].include?(provider_error.error_type)
+      confirmed_expiry = provider_error&.expired_session?
+      session_auth_failure = session_level && provider_error && [ :unauthorized, :not_found ].include?(provider_error.error_type)
+
+      if confirmed_expiry || session_auth_failure
         enable_banking_item.update!(status: :requires_update)
         return I18n.t("enable_banking_items.errors.session_invalid")
       end
