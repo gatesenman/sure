@@ -32,9 +32,19 @@ class DataCacheClearJob < ApplicationJob
 
   private
     def sync_running?(family)
-      Sync.visible.where(syncable: family)
+      running = Sync.visible.where(syncable: family)
         .or(Sync.visible.where(syncable_type: "Account", syncable_id: family.accounts.select(:id)))
-        .exists?
+
+      # Item syncs started from a webhook or the connection's Sync button have
+      # no family/account parent, but they also write balances and holdings.
+      Family::Syncer.syncable_item_associations.each do |association|
+        items = family.public_send(association)
+        running = running.or(
+          Sync.visible.where(syncable_type: items.klass.name, syncable_id: items.select(:id))
+        )
+      end
+
+      running.exists?
     end
 
     def retry_later(family)

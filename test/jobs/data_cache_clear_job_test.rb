@@ -147,4 +147,60 @@ class DataCacheClearJobTest < ActiveJob::TestCase
     assert_not Balance.exists?(balance.id)
     assert_enqueued_jobs 1, only: SyncJob
   end
+
+  test "waits while a provider item sync is still importing" do
+    Family::MarketDataRefresher.any_instance.expects(:refresh).never
+    balance = @account.balances.create!(date: 1.day.ago.to_date, balance: 1000, currency: "CAD")
+    plaid_item = PlaidItem.create!(
+      family: @family,
+      plaid_id: "item_cache_clear_#{SecureRandom.hex(4)}",
+      access_token: "token",
+      name: "Test Bank"
+    )
+    plaid_item.syncs.create!(status: "syncing")
+
+    assert_enqueued_with(job: DataCacheClearJob, args: [ @family ]) do
+      DataCacheClearJob.perform_now(@family)
+    end
+
+    assert_equal [ balance.id ], Balance.where(id: balance.id).pluck(:id),
+      "balances were deleted while the Plaid item sync was running."
+    assert_no_enqueued_jobs only: SyncJob
+  end
+
+  test "clears when a provider item sync has already completed" do
+    Family::MarketDataRefresher.any_instance.stubs(:refresh)
+    balance = @account.balances.create!(date: 1.day.ago.to_date, balance: 1000, currency: "CAD")
+    plaid_item = PlaidItem.create!(
+      family: @family,
+      plaid_id: "item_cache_clear_done_#{SecureRandom.hex(4)}",
+      access_token: "token",
+      name: "Test Bank"
+    )
+    sync = plaid_item.syncs.create!(status: "syncing")
+    sync.complete!
+
+    DataCacheClearJob.perform_now(@family)
+
+    assert_not Balance.exists?(balance.id)
+    assert_enqueued_jobs 1, only: SyncJob
+  end
+
+  test "does not wait for another family's provider item sync" do
+    Family::MarketDataRefresher.any_instance.stubs(:refresh)
+    balance = @account.balances.create!(date: 1.day.ago.to_date, balance: 1000, currency: "CAD")
+    other_family = Family.create!(name: "Other family", currency: "USD")
+    other_item = PlaidItem.create!(
+      family: other_family,
+      plaid_id: "item_cache_clear_other_#{SecureRandom.hex(4)}",
+      access_token: "token",
+      name: "Other Bank"
+    )
+    other_item.syncs.create!(status: "syncing")
+
+    DataCacheClearJob.perform_now(@family)
+
+    assert_not Balance.exists?(balance.id)
+    assert_enqueued_jobs 1, only: SyncJob
+  end
 end
