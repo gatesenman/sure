@@ -18,7 +18,9 @@ class WiseItem::ProcessLinkedAccountJob < ApplicationJob
     # and every other account save of the owner waiting until it ends. The
     # stored payload is booked as a sync books it, but nothing is deleted:
     # only the sync that imported the payload knows whether it is complete.
+    processed = false
     WiseAccount::Processor.new(wise_account, import_complete: false).process
+    processed = true
     # Once the new legs are committed, and before the account sync's
     # transfer matching sees them.
     wise_account.wise_item.link_jar_transfers!
@@ -40,6 +42,10 @@ class WiseItem::ProcessLinkedAccountJob < ApplicationJob
       account_provider: wise_account.account_provider,
       metadata: { wise_item_id: wise_account.wise_item_id, wise_account_id: wise_account.id, error_class: e.class.name }
     )
+    # Recalculate if the processor already committed rows and then raised
+    # (for example from update_balance!). Skip this after a jar-linking
+    # failure: the account sync's transfer matching would see unlinked legs.
+    account.sync_later if !processed && booked_rows?(account)
   end
 
   private
@@ -49,5 +55,9 @@ class WiseItem::ProcessLinkedAccountJob < ApplicationJob
       account.present? &&
         Account::VISIBLE_STATUSES.include?(account.status) &&
         !wise_account.wise_item.scheduled_for_deletion?
+    end
+
+    def booked_rows?(account)
+      Entry.where(account_id: account.id, source: "wise").exists?
     end
 end

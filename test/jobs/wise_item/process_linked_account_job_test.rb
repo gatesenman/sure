@@ -135,6 +135,37 @@ class WiseItem::ProcessLinkedAccountJobTest < ActiveJob::TestCase
     assert_empty @gbp.current_account.syncs
   end
 
+  test "recalculates the account when booking succeeds but updating the balance fails" do
+    account = @gbp.current_account
+    # update_balance! runs after process_transactions has committed the rows.
+    WiseAccount::Processor.any_instance.stubs(:update_balance!).raises(ActiveRecord::StatementInvalid, "lock timeout")
+
+    assert_difference "DebugLogEntry.count", 1 do
+      assert_difference -> { account.syncs.count }, 1 do
+        WiseItem::ProcessLinkedAccountJob.perform_now(@gbp)
+      end
+    end
+
+    assert account.entries.exists?(external_id: "wise_interbalance_9000000106_outflow")
+    log = DebugLogEntry.order(:created_at).last
+    assert_equal "provider_sync_error", log.category
+    assert_equal "ActiveRecord::StatementInvalid", log.metadata["error_class"]
+  end
+
+  test "does not recalculate the account after a jar-linking failure" do
+    WiseItem.any_instance.stubs(:link_jar_transfers!).raises(StandardError, "linker failed")
+
+    assert_difference "DebugLogEntry.count", 1 do
+      WiseItem::ProcessLinkedAccountJob.perform_now(@gbp)
+    end
+
+    assert @gbp.current_account.entries.exists?(external_id: "wise_interbalance_9000000106_outflow")
+    assert_empty @gbp.current_account.syncs
+    log = DebugLogEntry.order(:created_at).last
+    assert_equal "provider_sync_error", log.category
+    assert_equal "StandardError", log.metadata["error_class"]
+  end
+
   test "retries a deadlock with the connection's sync" do
     WiseAccount::Processor.any_instance.stubs(:process).raises(ActiveRecord::Deadlocked)
 
